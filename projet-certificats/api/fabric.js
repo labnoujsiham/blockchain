@@ -1,4 +1,5 @@
-const { connect } = require('@hyperledger/fabric-gateway');
+const { connect, signers } = require('@hyperledger/fabric-gateway');
+const grpc = require('@grpc/grpc-js');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -41,7 +42,7 @@ function findFirstFile(dir, pattern) {
 }
 
 /**
- * Crée une nouvelle identité depuis les certificats
+ * Crée une nouvelle identité depuis les certificats (Buffer brut Uint8Array requis)
  */
 async function newIdentity(org) {
   const config = orgConfig[org];
@@ -50,7 +51,7 @@ async function newIdentity(org) {
 
   return {
     mspId: config.mspId,
-    credentials: Buffer.from(credentials).toString()
+    credentials
   };
 }
 
@@ -62,14 +63,19 @@ async function newSigner(org) {
   const keyPath = findFirstFile(config.keyPath, /_sk$/);
   const privateKey = fs.readFileSync(keyPath);
 
-  return crypto.createPrivateKey(privateKey);
+  const privateKeyObject = crypto.createPrivateKey(privateKey);
+  return signers.newPrivateKeySigner(privateKeyObject);
 }
 
 /**
  * Connecte au réseau Fabric pour une organisation donnée
  */
 async function connectToGateway(org) {
+  console.log('[Fabric] Tentative de connexion pour', org);
+  console.log('[Fabric] FABRIC_SAMPLES:', FABRIC_SAMPLES);
+
   const config = orgConfig[org];
+  console.log('[Fabric] Config:', config);
 
   // Charger le certificat TLS du peer
   const tlsRootCert = fs.readFileSync(config.tlsRootCertPath);
@@ -78,40 +84,41 @@ async function connectToGateway(org) {
   const identity = await newIdentity(org);
   const signer = await newSigner(org);
 
-  // Créer la connexion gRPC
-  const grpc = require('@grpc/grpc-js');
-  const client = new grpc.Client(config.peerEndpoint, grpc.credentials.createInsecure());
+  // Créer la connexion gRPC avec TLS
+  const tlsCredentials = grpc.credentials.createSsl(tlsRootCert);
+  const client = new grpc.Client(config.peerEndpoint, tlsCredentials, {
+    'grpc.ssl_target_name_override': config.peerName,
+  });
 
   // Connecter via Gateway
-  const gateway = await connect({
+  const gateway = connect({
     client,
     identity,
     signer,
-    evaluateOptions: () => {
-      return {
-        deadline: Date.now() + 5000, // 5 secondes timeout
-      };
-    },
-    submitOptions: () => {
-      return {
-        deadline: Date.now() + 5000, // 5 secondes timeout
-      };
-    },
+    evaluateOptions: () => ({
+      deadline: Date.now() + 5000,
+    }),
+    submitOptions: () => ({
+      deadline: Date.now() + 5000,
+    }),
   });
 
   // Récupérer le réseau et le contrat
   const network = gateway.getNetwork(CHANNEL_NAME);
   const contract = network.getContract(CHAINCODE_NAME);
 
-  return { gateway, contract };
+  return { gateway, client, contract };
 }
 
 /**
- * Déconnecte du réseau
+ * Déconnecte du réseau et ferme le client gRPC
  */
-async function disconnect(gateway) {
+async function disconnect(gateway, client) {
   if (gateway) {
     gateway.close();
+  }
+  if (client) {
+    client.close();
   }
 }
 

@@ -4,16 +4,15 @@ let fabricModule = null;
 
 // Charger le module Fabric seulement en mode Fabric
 if (process.env.MODE === 'fabric') {
+  console.log('[Server] Chargement du module Fabric...');
   fabricModule = require('./fabric');
+  console.log('[Server] Module Fabric chargé:', !!fabricModule);
 }
 
 const app = express();
 const PORT = 3000;
-
-// Mode : 'dummy' pour les données factices, 'fabric' pour le vrai réseau
 const MODE = process.env.MODE || 'dummy';
 
-// Middleware
 app.use(cors());
 app.use(express.json());
 
@@ -30,51 +29,46 @@ const validateOrg = (req, res, next) => {
   next();
 };
 
-// Appliquer la validation à toutes les routes
 app.use(validateOrg);
 
-// Gestionnaire d'erreurs Fabric
-const handleFabricError = (error) => {
-  const message = error.message || error.toString();
-
-  if (message.includes('FORBIDDEN:')) {
-    return 403;
-  } else if (message.includes('NOT_FOUND:')) {
-    return 404;
-  } else if (message.includes('ALREADY_EXISTS:')) {
-    return 409;
-  } else if (message.includes('INVALID:')) {
-    return 400;
+// Extraction du message d'erreur réel depuis gRPC / Fabric Gateway (error.details)
+const extractFabricErrorMessage = (error) => {
+  if (error.details && Array.isArray(error.details) && error.details.length > 0) {
+    return error.details.map(d => d.message).join(' | ');
   }
+  return error.message || error.toString();
+};
+
+// Mapping des erreurs Fabric vers les codes HTTP
+const handleFabricError = (error) => {
+  const message = extractFabricErrorMessage(error);
+  if (message.includes('FORBIDDEN:')) return 403;
+  if (message.includes('NOT_FOUND:')) return 404;
+  if (message.includes('ALREADY_EXISTS:')) return 409;
+  if (message.includes('INVALID:')) return 400;
   return 500;
 };
 
-// Routes
 // POST /certificates - Créer un certificat
 app.post('/certificates', async (req, res) => {
   const { id, etudiant, diplome, mention, dateEmission } = req.body;
 
-  if (MODE === 'dummy') {
-    // Mode données factices
-    if (!id || !etudiant || !diplome || !mention || !dateEmission) {
-      return res.status(400).json({ erreur: "INVALID: Tous les champs sont obligatoires" });
-    }
+  if (!id || !etudiant || !diplome || !mention || !dateEmission) {
+    return res.status(400).json({ erreur: "INVALID: Tous les champs sont obligatoires" });
+  }
 
+  if (MODE === 'dummy') {
     if (certificates.find(c => c.ID === id)) {
       return res.status(409).json({ erreur: "ALREADY_EXISTS: Cet ID existe déjà" });
     }
-
     if (req.org !== 'Org1') {
       return res.status(403).json({ erreur: "FORBIDDEN: Seule Org1 peut créer un certificat" });
     }
-
     const mentionsValides = ['Passable', 'Assez bien', 'Bien', 'Très bien'];
     if (!mentionsValides.includes(mention)) {
       return res.status(400).json({ erreur: "INVALID: Mention invalide" });
     }
-
-    const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-    if (!dateRegex.test(dateEmission)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateEmission)) {
       return res.status(400).json({ erreur: "INVALID: Format de date invalide (attendu: AAAA-MM-JJ)" });
     }
 
@@ -92,25 +86,24 @@ app.post('/certificates', async (req, res) => {
     certificates.push(newCertificate);
     res.status(201).json(newCertificate);
   } else {
-    // Mode Fabric
+    let conn;
     try {
-      const { contract, gateway } = await fabricModule.connect(req.org);
-
-      const result = await contract.submitTransaction(
+      conn = await fabricModule.connect(req.org);
+      const result = await conn.contract.submitTransaction(
         'CreateCertificate',
-        id,
-        etudiant,
-        diplome,
-        mention,
-        dateEmission
+        String(id),
+        String(etudiant),
+        String(diplome),
+        String(mention),
+        String(dateEmission)
       );
-
-      await fabricModule.disconnect(gateway);
-      const certificate = JSON.parse(result.toString());
+      const certificate = JSON.parse(Buffer.from(result).toString('utf8'));
       res.status(201).json(certificate);
     } catch (error) {
       const statusCode = handleFabricError(error);
-      res.status(statusCode).json({ erreur: error.message || "Erreur lors de la création" });
+      res.status(statusCode).json({ erreur: extractFabricErrorMessage(error) });
+    } finally {
+      if (conn) await fabricModule.disconnect(conn.gateway, conn.client);
     }
   }
 });
@@ -121,24 +114,22 @@ app.get('/certificates/:id', async (req, res) => {
 
   if (MODE === 'dummy') {
     const certificate = certificates.find(c => c.ID === id);
-
     if (!certificate) {
       return res.status(404).json({ erreur: "NOT_FOUND: Certificat introuvable" });
     }
-
     res.status(200).json(certificate);
   } else {
+    let conn;
     try {
-      const { contract, gateway } = await fabricModule.connect(req.org);
-
-      const result = await contract.evaluateTransaction('ReadCertificate', id);
-
-      await fabricModule.disconnect(gateway);
-      const certificate = JSON.parse(result.toString());
+      conn = await fabricModule.connect(req.org);
+      const result = await conn.contract.evaluateTransaction('ReadCertificate', String(id));
+      const certificate = JSON.parse(Buffer.from(result).toString('utf8'));
       res.status(200).json(certificate);
     } catch (error) {
       const statusCode = handleFabricError(error);
-      res.status(statusCode).json({ erreur: error.message || "Erreur lors de la lecture" });
+      res.status(statusCode).json({ erreur: extractFabricErrorMessage(error) });
+    } finally {
+      if (conn) await fabricModule.disconnect(conn.gateway, conn.client);
     }
   }
 });
@@ -151,40 +142,39 @@ app.put('/certificates/:id/status', async (req, res) => {
   if (!statut) {
     return res.status(400).json({ erreur: "INVALID: Le champ 'statut' est obligatoire" });
   }
-
   if (req.org !== 'Org1') {
     return res.status(403).json({ erreur: "FORBIDDEN: Seule Org1 peut modifier un certificat" });
   }
 
   if (MODE === 'dummy') {
     const certificate = certificates.find(c => c.ID === id);
-
     if (!certificate) {
       return res.status(404).json({ erreur: "NOT_FOUND: Certificat introuvable" });
     }
-
     if (statut !== 'REVOQUE') {
       return res.status(400).json({ erreur: "INVALID: Seul le statut REVOQUE est autorisé" });
     }
-
     if (certificate.statut === 'REVOQUE') {
       return res.status(400).json({ erreur: "INVALID: Ce certificat est déjà révoqué" });
     }
-
     certificate.statut = statut;
     res.status(200).json(certificate);
   } else {
+    let conn;
     try {
-      const { contract, gateway } = await fabricModule.connect(req.org);
-
-      const result = await contract.submitTransaction('UpdateCertificateStatus', id, statut);
-
-      await fabricModule.disconnect(gateway);
-      const certificate = JSON.parse(result.toString());
+      conn = await fabricModule.connect(req.org);
+      const result = await conn.contract.submitTransaction(
+        'UpdateCertificateStatus',
+        String(id),
+        String(statut)
+      );
+      const certificate = JSON.parse(Buffer.from(result).toString('utf8'));
       res.status(200).json(certificate);
     } catch (error) {
       const statusCode = handleFabricError(error);
-      res.status(statusCode).json({ erreur: error.message || "Erreur lors de la mise à jour" });
+      res.status(statusCode).json({ erreur: extractFabricErrorMessage(error) });
+    } finally {
+      if (conn) await fabricModule.disconnect(conn.gateway, conn.client);
     }
   }
 });
@@ -194,16 +184,16 @@ app.get('/certificates', async (req, res) => {
   if (MODE === 'dummy') {
     res.status(200).json(certificates);
   } else {
+    let conn;
     try {
-      const { contract, gateway } = await fabricModule.connect(req.org);
-
-      const result = await contract.evaluateTransaction('GetAllCertificates');
-
-      await fabricModule.disconnect(gateway);
-      const allCertificates = JSON.parse(result.toString());
+      conn = await fabricModule.connect(req.org);
+      const result = await conn.contract.evaluateTransaction('GetAllCertificates');
+      const allCertificates = JSON.parse(Buffer.from(result).toString('utf8'));
       res.status(200).json(allCertificates);
     } catch (error) {
-      res.status(500).json({ erreur: error.message || "Erreur lors de la liste" });
+      res.status(500).json({ erreur: extractFabricErrorMessage(error) });
+    } finally {
+      if (conn) await fabricModule.disconnect(conn.gateway, conn.client);
     }
   }
 });

@@ -1,196 +1,130 @@
-# API REST - Vérification de certificats
+# Partie P3 : API REST et intégration Hyperledger Fabric
 
-API REST pour l'application de vérification de certificats de diplôme avec Hyperledger Fabric.
+## 1. Rôle de la partie P3
 
-## Installation
+La partie P3 relie le réseau Hyperledger Fabric (canal `mychannel`, chaincode `certcc`) à l'interface web de la partie P4. Elle expose une API REST en Node.js avec Express, qui utilise le SDK officiel `@hyperledger/fabric-gateway` pour envoyer des transactions au réseau.
+
+Chaque requête indique l'organisation qui agit grâce à l'en-tête `X-Org` (`Org1` ou `Org2`). L'API utilise alors l'identité de cette organisation (certificat, clé privée, peer) pour parler à Fabric.
+
+```text
+Client web (P4)  ->  API Express (P3)  ->  Fabric Gateway  ->  peer Org1 (7051) / peer Org2 (9051)  ->  chaincode certcc
+```
+
+## 2. Contenu du dossier `api/`
+
+```text
+api/
+├── fabric.js        Connexion gRPC/TLS, identités Org1 et Org2, Gateway Fabric
+├── server.js        Serveur Express, routes REST, vérification de X-Org, gestion des erreurs
+├── package.json     Dépendances (@hyperledger/fabric-gateway, @grpc/grpc-js, express, cors)
+├── fabric_docs/     Captures d'écran des tests sur le réseau réel
+└── README.md        Ce document
+```
+
+## 3. Installation et lancement
+
+Prérequis : le réseau de test est démarré (`./network/deploy.sh`) avec `mychannel` et `certcc` déployé, et Node.js 18 ou plus est installé.
 
 ```bash
+cd api
 npm install
+MODE=fabric npm start      # mode réseau réel (Hyperledger Fabric)
+npm start                  # mode simulation (données en mémoire, pour tester l'interface)
 ```
 
-## Démarrage
+L'API écoute sur `http://localhost:3000`. Le chemin du réseau est configurable avec la variable d'environnement `FABRIC_SAMPLES`.
 
-### Mode données factices (pour développement de l'interface)
+Démarrage de l'API en mode réseau réel :
 
-```bash
-npm start
-```
+![Démarrage de l'API sur le port 3000](./fabric_docs/02_api_start.png)
 
-Ce mode utilise des données en mémoire pour permettre à P4 de développer l'interface sans attendre le chaincode.
+*Figure 1 : l'API démarre et se connecte au réseau Fabric.*
 
-### Mode Fabric (réseau réel)
+## 4. Routes de l'API
 
-```bash
-npm run start:fabric
-```
+| Méthode | URL | Qui peut l'appeler | Fonction du chaincode | Codes HTTP |
+|---|---|---|---|---|
+| `POST` | `/certificates` | Org1 seulement | `CreateCertificate` | 201, 400, 403, 409 |
+| `GET` | `/certificates/:id` | Org1 et Org2 | `ReadCertificate` | 200, 404 |
+| `PUT` | `/certificates/:id/status` | Org1 seulement | `UpdateCertificateStatus` | 200, 400, 403, 404 |
+| `GET` | `/certificates` | Org1 et Org2 | `GetAllCertificates` | 200 |
 
-Ce mode se connecte au vrai réseau Fabric. Le réseau doit être démarré avec `./network/deploy.sh` avant de lancer l'API.
+Les écritures (`POST`, `PUT`) utilisent `submitTransaction` (endossement puis ordonnancement). Les lectures (`GET`) utilisent `evaluateTransaction`.
 
-## Configuration
+## 5. Gestion des erreurs
 
-Variables d'environnement :
-- `MODE` : `dummy` (défaut) ou `fabric`
-- `FABRIC_SAMPLES` : chemin vers fabric-samples (défaut : `~/projet_blockchain/fabric-samples`)
+Le chaincode préfixe ses messages d'erreur. L'API lit ce préfixe et renvoie le code HTTP correspondant, avec un corps `{ "erreur": "message" }`.
 
-## Routes
+| Préfixe du chaincode | Code HTTP |
+|---|---|
+| `INVALID:` | 400 |
+| `FORBIDDEN:` | 403 |
+| `NOT_FOUND:` | 404 |
+| `ALREADY_EXISTS:` | 409 |
+| autre erreur | 500 |
 
-Toutes les routes nécessitent l'en-tête `X-Org` avec la valeur `Org1` ou `Org2`.
+Un en-tête `X-Org` absent ou invalide donne aussi une erreur 400.
 
-### POST /certificates
+## 6. Preuves de fonctionnement (réseau réel)
 
-Créer un nouveau certificat (Org1 uniquement).
+Les sept scénarios du fichier `CONTRAT.md` (section 8) ont été exécutés avec `curl` sur le réseau actif.
 
-**En-têtes :**
-```
-X-Org: Org1
-Content-Type: application/json
-```
+### Scénario 1 : Org1 crée un certificat (HTTP 201)
 
-**Corps :**
-```json
-{
-  "id": "CERT-001",
-  "etudiant": "Amina Benali",
-  "diplome": "Licence en informatique",
-  "mention": "Bien",
-  "dateEmission": "2026-06-30"
-}
-```
+Org1 soumet `CreateCertificate`. Le certificat est enregistré avec `emetteur: "Org1MSP"` et `statut: "VALIDE"`.
 
-**Réponse (201) :**
-```json
-{
-  "docType": "certificate",
-  "ID": "CERT-001",
-  "etudiant": "Amina Benali",
-  "diplome": "Licence en informatique",
-  "mention": "Bien",
-  "dateEmission": "2026-06-30",
-  "emetteur": "Org1MSP",
-  "statut": "VALIDE"
-}
-```
+![Scénario 1 : création du certificat par Org1](./fabric_docs/03_scenario1_create_201.png)
 
-**Erreurs :**
-- `400` : Paramètres invalides
-- `403` : Org2 tente de créer
-- `409` : ID déjà utilisé
+*Figure 2 : création du certificat par Org1 (201).*
 
-### GET /certificates/:id
+### Scénario 2 : Org1 consulte le certificat (HTTP 200)
 
-Lire un certificat.
+![Scénario 2 : lecture par Org1](./fabric_docs/04_scenario2_org1_read_200.png)
 
-**En-têtes :**
-```
-X-Org: Org1 ou Org2
-```
+*Figure 3 : lecture du certificat par Org1 (200).*
 
-**Réponse (200) :**
-```json
-{
-  "docType": "certificate",
-  "ID": "CERT-001",
-  "etudiant": "Amina Benali",
-  "diplome": "Licence en informatique",
-  "mention": "Bien",
-  "dateEmission": "2026-06-30",
-  "emetteur": "Org1MSP",
-  "statut": "VALIDE"
-}
-```
+### Scénario 3 : Org2 consulte le même certificat (HTTP 200)
 
-**Erreurs :**
-- `404` : Certificat introuvable
+Org2 lit le certificat depuis son propre peer (`peer0.org2.example.com:9051`). Le résultat est identique : c'est la preuve que le registre est partagé entre les deux organisations.
 
-### PUT /certificates/:id/status
+![Scénario 3 : lecture par Org2](./fabric_docs/05_scenario3_org2_read_200.png)
 
-Mettre à jour le statut d'un certificat (Org1 uniquement).
+*Figure 4 : lecture du même certificat par Org2 (200).*
 
-**En-têtes :**
-```
-X-Org: Org1
-Content-Type: application/json
-```
+### Scénario 4 : Org1 révoque le certificat, Org2 voit le changement
 
-**Corps :**
-```json
-{
-  "statut": "REVOQUE"
-}
-```
+Org1 passe le statut à `REVOQUE` (HTTP 200).
 
-**Réponse (200) :**
-```json
-{
-  "docType": "certificate",
-  "ID": "CERT-001",
-  "etudiant": "Amina Benali",
-  "diplome": "Licence en informatique",
-  "mention": "Bien",
-  "dateEmission": "2026-06-30",
-  "emetteur": "Org1MSP",
-  "statut": "REVOQUE"
-}
-```
+![Scénario 4a : révocation par Org1](./fabric_docs/06_scenario4a_org1_revoke_200.png)
 
-**Erreurs :**
-- `400` : Paramètres invalides ou déjà révoqué
-- `403` : Org2 tente de modifier
-- `404` : Certificat introuvable
+*Figure 5 : révocation du certificat par Org1 (200).*
 
-### GET /certificates
+Org2 relit le certificat et voit `statut: "REVOQUE"`.
 
-Lister tous les certificats.
+![Scénario 4b : Org2 voit la révocation](./fabric_docs/07_scenario4b_org2_read_revoque.png)
 
-**En-têtes :**
-```
-X-Org: Org1 ou Org2
-```
+*Figure 6 : Org2 voit le statut REVOQUE (200).*
 
-**Réponse (200) :**
-```json
-[
-  {
-    "docType": "certificate",
-    "ID": "CERT-001",
-    "etudiant": "Amina Benali",
-    "diplome": "Licence en informatique",
-    "mention": "Bien",
-    "dateEmission": "2026-06-30",
-    "emetteur": "Org1MSP",
-    "statut": "VALIDE"
-  }
-]
-```
+### Scénario 5 : Org2 tente de créer un certificat (HTTP 403)
 
-## Exemples avec cURL
+Le chaincode refuse la transaction : seule Org1MSP peut créer un certificat. L'API renvoie 403.
 
-### Créer un certificat (Org1)
-```bash
-curl -X POST http://localhost:3000/certificates \
-  -H "X-Org: Org1" \
-  -H "Content-Type: application/json" \
-  -d '{"id":"CERT-001","etudiant":"Amina Benali","diplome":"Licence en informatique","mention":"Bien","dateEmission":"2026-06-30"}'
-```
+![Scénario 5 : création refusée pour Org2](./fabric_docs/08_scenario5_org2_forbidden_403.png)
 
-### Lire un certificat (Org2)
-```bash
-curl -H "X-Org: Org2" http://localhost:3000/certificates/CERT-001
-```
+*Figure 7 : création refusée pour Org2 (403 FORBIDDEN).*
 
-### Révoquer un certificat (Org1)
-```bash
-curl -X PUT http://localhost:3000/certificates/CERT-001/status \
-  -H "X-Org: Org1" \
-  -H "Content-Type: application/json" \
-  -d '{"statut":"REVOQUE"}'
-```
+### Scénario 6 : création avec un ID déjà utilisé (HTTP 409)
 
-### Lister tous les certificats
-```bash
-curl -H "X-Org: Org1" http://localhost:3000/certificates
-```
+![Scénario 6 : identifiant déjà existant](./fabric_docs/09_scenario6_duplicate_409.png)
 
-## Tests avec Postman
+*Figure 8 : doublon refusé (409 ALREADY_EXISTS).*
 
-Importer les routes dans Postman et tester avec les en-têtes appropriés. Les scénarios de test sont définis dans CONTRAT.md section 8.
+### Scénario 7 : consultation d'un ID inexistant (HTTP 404)
+
+![Scénario 7 : certificat introuvable](./fabric_docs/10_scenario7_notfound_404.png)
+
+*Figure 9 : certificat introuvable (404 NOT_FOUND).*
+
+## 7. Conclusion
+
+L'API P3 remplit son rôle : elle sépare les identités des deux organisations, applique les droits définis dans le chaincode, traduit les erreurs métier en codes HTTP, et permet à l'interface P4 de lire et d'écrire dans le registre Fabric.
