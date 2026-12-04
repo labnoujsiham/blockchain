@@ -158,9 +158,18 @@ cd api
 npm install
 npm start
 ```
-L'API écoute sur `http://localhost:3000`. Elle lit les certificats du réseau local (voir `CONTRAT.md`, section 7). Le réseau doit donc tourner **avant** l'API.
+L'API écoute sur `http://localhost:3000`.
 
-Exemple avec cURL :
+**Deux modes disponibles :**
+- **Mode dummy** (défaut) : utilise des données en mémoire pour le développement de l'interface. Permet à P4 de commencer sans attendre le chaincode.
+- **Mode Fabric** : se connecte au vrai réseau Fabric. Le réseau doit être démarré avec `./network/deploy.sh` avant.
+
+Pour utiliser le mode Fabric :
+```bash
+npm run start:fabric
+```
+
+Exemple avec cURL (mode dummy) :
 ```bash
 curl -X POST http://localhost:3000/certificates \
   -H "X-Org: Org1" -H "Content-Type: application/json" \
@@ -169,7 +178,7 @@ curl -X POST http://localhost:3000/certificates \
 curl -H "X-Org: Org2" http://localhost:3000/certificates/CERT-002
 ```
 
-*(Section à compléter par P3 : variables d'environnement éventuelles, exemples de réponses.)*
+Voir `api/README.md` pour la documentation complète des routes et des exemples.
 
 ## 6. Lancer l'interface (P4)
 
