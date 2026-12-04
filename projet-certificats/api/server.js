@@ -1,6 +1,11 @@
 const express = require('express');
 const cors = require('cors');
-const { connect, disconnect } = require('./fabric');
+let fabricModule = null;
+
+// Charger le module Fabric seulement en mode Fabric
+if (process.env.MODE === 'fabric') {
+  fabricModule = require('./fabric');
+}
 
 const app = express();
 const PORT = 3000;
@@ -89,7 +94,7 @@ app.post('/certificates', async (req, res) => {
   } else {
     // Mode Fabric
     try {
-      const { contract, gateway } = await connect(req.org);
+      const { contract, gateway } = await fabricModule.connect(req.org);
 
       const result = await contract.submitTransaction(
         'CreateCertificate',
@@ -100,7 +105,7 @@ app.post('/certificates', async (req, res) => {
         dateEmission
       );
 
-      await disconnect(gateway);
+      await fabricModule.disconnect(gateway);
       const certificate = JSON.parse(result.toString());
       res.status(201).json(certificate);
     } catch (error) {
@@ -124,11 +129,11 @@ app.get('/certificates/:id', async (req, res) => {
     res.status(200).json(certificate);
   } else {
     try {
-      const { contract, gateway } = await connect(req.org);
+      const { contract, gateway } = await fabricModule.connect(req.org);
 
       const result = await contract.evaluateTransaction('ReadCertificate', id);
 
-      await disconnect(gateway);
+      await fabricModule.disconnect(gateway);
       const certificate = JSON.parse(result.toString());
       res.status(200).json(certificate);
     } catch (error) {
@@ -170,11 +175,11 @@ app.put('/certificates/:id/status', async (req, res) => {
     res.status(200).json(certificate);
   } else {
     try {
-      const { contract, gateway } = await connect(req.org);
+      const { contract, gateway } = await fabricModule.connect(req.org);
 
       const result = await contract.submitTransaction('UpdateCertificateStatus', id, statut);
 
-      await disconnect(gateway);
+      await fabricModule.disconnect(gateway);
       const certificate = JSON.parse(result.toString());
       res.status(200).json(certificate);
     } catch (error) {
@@ -190,11 +195,11 @@ app.get('/certificates', async (req, res) => {
     res.status(200).json(certificates);
   } else {
     try {
-      const { contract, gateway } = await connect(req.org);
+      const { contract, gateway } = await fabricModule.connect(req.org);
 
       const result = await contract.evaluateTransaction('GetAllCertificates');
 
-      await disconnect(gateway);
+      await fabricModule.disconnect(gateway);
       const allCertificates = JSON.parse(result.toString());
       res.status(200).json(allCertificates);
     } catch (error) {

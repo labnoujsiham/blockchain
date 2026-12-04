@@ -1,4 +1,4 @@
-const { Gateway, Wallets } = require('@hyperledger/fabric-gateway');
+const { connect } = require('@hyperledger/fabric-gateway');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -68,7 +68,7 @@ async function newSigner(org) {
 /**
  * Connecte au réseau Fabric pour une organisation donnée
  */
-async function connect(org) {
+async function connectToGateway(org) {
   const config = orgConfig[org];
 
   // Charger le certificat TLS du peer
@@ -83,7 +83,7 @@ async function connect(org) {
   const client = new grpc.Client(config.peerEndpoint, grpc.credentials.createInsecure());
 
   // Connecter via Gateway
-  const gateway = await Gateway.connect({
+  const gateway = await connect({
     client,
     identity,
     signer,
@@ -116,7 +116,7 @@ async function disconnect(gateway) {
 }
 
 module.exports = {
-  connect,
+  connect: connectToGateway,
   disconnect,
   CHANNEL_NAME,
   CHAINCODE_NAME
