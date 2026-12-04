@@ -1,0 +1,23 @@
+{
+  "name": "certcc",
+  "version": "1.0.0",
+  "description": "Chaincode de verification de certificats de diplome (Hyperledger Fabric)",
+  "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "fabric-chaincode-node start",
+    "test": "mocha test --recursive"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "fabric-contract-api": "^2.5.8",
+    "fabric-shim": "^2.5.8"
+  },
+  "devDependencies": {
+    "chai": "^4.3.10",
+    "mocha": "^10.4.0",
+    "sinon": "^17.0.1"
+  }
+}
