@@ -182,9 +182,21 @@ Voir `api/README.md` pour la documentation complète des routes et des exemples.
 
 ## 6. Lancer l'interface (P4)
 
-*(Section à compléter par P4 : commande de lancement, par exemple ouvrir `client/index.html` ou `npm start`, et URL de l'interface.)*
+L'interface est un seul fichier, sans installation : `client/index.html`.
 
-L'interface appelle l'API sur `http://localhost:3000` et propose un sélecteur Org1 / Org2.
+```bash
+# Option 1 : ouvrir le fichier dans le navigateur (double-clic sur client/index.html)
+# Option 2 : la servir en local (depuis le dossier client/)
+cd client
+python3 -m http.server 8080      # puis ouvrir http://localhost:8080
+```
+
+L'API doit tourner sur `http://localhost:3000` (modifiable dans le champ « API » en haut de la page). L'interface propose :
+- un sélecteur **Université (Org1)** / **Employeur (Org2)** qui envoie l'en-tête `X-Org` ;
+- la vérification d'un certificat par son identifiant ;
+- l'émission d'un certificat et la révocation (le refus de l'API est affiché si Org2 essaie) ;
+- la liste des certificats du registre ;
+- un **journal des requêtes** (méthode, URL, organisation, code HTTP), utile pour les captures de preuves.
 
 ## 7. Ordre de démarrage
 

@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="fr" data-org="Org1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registre des diplômes – Hyperledger Fabric</title>
+<style>
+  :root {
+    --ink: #1c2130;
+    --muted: #5b6272;
+    --line: #d5d9e2;
+    --paper: #ffffff;
+    --valid: #1e7a3c;
+    --revoked: #b3261e;
+    --org: #22346b;
+    --org-soft: #e6eaf6;
+    --page: #f1f3f8;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  html[data-org="Org2"] {
+    --org: #7d4f0e;
+    --org-soft: #f5ead6;
+    --page: #f7f3ea;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 16px/1.5 var(--sans);
+    transition: background .25s;
+  }
+  h1, h2, h3 { font-family: var(--serif); font-weight: 600; margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--org); outline-offset: 2px; }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
+
+  /* En-tête */
+  header { padding: 22px 0 14px; }
+  header .wrap { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+  header h1 { font-size: 1.75rem; line-height: 1.15; }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: .95rem; }
+  .api-box { display: flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--muted); }
+  .api-box input { width: 220px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); font-family: var(--mono); font-size: .82rem; }
+
+  /* Choix de l'organisation */
+  .actor { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0 22px; }
+  .actor label { position: relative; display: block; cursor: pointer; }
+  .actor input { position: absolute; opacity: 0; inset: 0; }
+  .actor .card {
+    display: block; height: 100%; padding: 14px 16px;
+    border: 2px solid var(--line); border-radius: 10px; background: var(--paper);
+    transition: border-color .15s, background .15s, color .15s;
+  }
+  .actor .who { display: block; font-family: var(--serif); font-size: 1.15rem; font-weight: 600; }
+  .actor .rights { display: block; margin-top: 2px; font-size: .9rem; color: var(--muted); }
+  .actor .peer { display: block; margin-top: 8px; font: .78rem var(--mono); color: var(--muted); }
+  .actor input:checked + .card { background: var(--org); border-color: var(--org); color: #fff; }
+  .actor input:checked + .card .rights, .actor input:checked + .card .peer { color: rgba(255,255,255,.85); }
+  .actor input:focus-visible + .card { outline: 3px solid var(--org); outline-offset: 3px; }
+  .actor-note { grid-column: 1 / -1; margin: 0; font-size: .88rem; color: var(--muted); }
+
+  /* Mise en page */
+  main { display: grid; grid-template-columns: 340px 1fr; gap: 22px; align-items: start; }
+  .col { display: grid; gap: 18px; }
+  section.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px 18px; }
+  section.panel > h2 { font-size: 1.1rem; margin-bottom: 12px; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .panel-head h2 { font-size: 1.1rem; }
+
+  label.field { display: block; margin-bottom: 10px; font-size: .88rem; color: var(--muted); }
+  label.field input, label.field select {
+    display: block; width: 100%; margin-top: 3px; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); font-size: .98rem;
+  }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .btn {
+    border: 0; border-radius: 6px; padding: 9px 14px; cursor: pointer; font-weight: 600;
+    background: var(--org); color: #fff;
+  }
+  .btn:hover { filter: brightness(1.12); }
+  .btn:disabled { opacity: .55; cursor: progress; }
+  .btn.ghost { background: transparent; color: var(--org); border: 1px solid var(--org); }
+  .btn.danger { background: var(--revoked); }
+  .btn.small { padding: 5px 10px; font-size: .85rem; }
+  .btn.block { width: 100%; }
+
+  .msg { margin: 10px 0 0; font-size: .9rem; min-height: 1.3em; }
+  .msg.ok { color: var(--valid); }
+  .msg.err { color: var(--revoked); }
+  .msg.info { color: var(--muted); }
+
+  /* Liste */
+  .list { margin: 0; padding: 0; list-style: none; }
+  .list li { border-top: 1px solid var(--line); }
+  .list li:first-child { border-top: 0; }
+  .list button {
+    display: grid; grid-template-columns: 92px 1fr auto; gap: 10px; align-items: center;
+    width: 100%; padding: 10px 6px; background: none; border: 0; text-align: left; cursor: pointer; border-radius: 6px;
+  }
+  .list button:hover { background: var(--org-soft); }
+  .list li.sel button { background: var(--org-soft); }
+  .list .id { font-family: var(--mono); font-size: .84rem; }
+  .list .name { font-weight: 600; }
+  .list .deg { display: block; font-weight: 400; font-size: .86rem; color: var(--muted); }
+  .pill { font-size: .78rem; font-weight: 700; padding: 2px 9px; border-radius: 99px; border: 1.5px solid; white-space: nowrap; }
+  .pill.VALIDE { color: var(--valid); border-color: var(--valid); }
+  .pill.REVOQUE { color: var(--revoked); border-color: var(--revoked); }
+  .empty { margin: 4px 0; color: var(--muted); font-size: .95rem; }
+
+  /* Certificat */
+  .cert {
+    position: relative; margin-top: 4px; padding: 26px 28px 22px; background: #fff;
+    border: 1px solid var(--line); outline: 2px solid var(--org); outline-offset: -9px;
+  }
+  .cert .kicker { font-size: .85rem; color: var(--muted); }
+  .cert .student { font-family: var(--serif); font-size: 1.9rem; line-height: 1.15; margin: 6px 0 2px; }
+  .cert .degree { font-family: var(--serif); font-size: 1.15rem; }
+  .cert dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 18px 0 0; font-size: .92rem; }
+  .cert dt { color: var(--muted); }
+  .cert dd { margin: 0; }
+  .cert dd.mono { font-family: var(--mono); font-size: .86rem; }
+  .cert.revoked .student, .cert.revoked .degree { text-decoration: line-through; text-decoration-color: rgba(179,38,30,.55); text-decoration-thickness: 2px; }
+  .stamp {
+    position: absolute; right: 26px; top: 22px; transform: rotate(-9deg);
+    padding: 4px 14px; border: 3px double; border-radius: 6px;
+    font: 800 1.25rem/1.2 var(--serif); letter-spacing: .06em; opacity: .9;
+  }
+  .stamp.VALIDE { color: var(--valid); }
+  .stamp.REVOQUE { color: var(--revoked); }
+  .verdict { margin: 14px 0 0; padding: 10px 12px; border-radius: 6px; font-size: .95rem; }
+  .verdict.VALIDE { background: #e4f3e8; color: #17562b; }
+  .verdict.REVOQUE { background: #fbe6e4; color: #8a1d17; }
+  .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+  .provenance { margin: 12px 0 0; font-size: .82rem; color: var(--muted); font-family: var(--mono); }
+
+  /* Journal */
+  .journal { margin-top: 22px; }
+  .log { margin: 0; padding: 0; list-style: none; font-family: var(--mono); font-size: .82rem; }
+  .log li { display: grid; grid-template-columns: 62px 48px 1fr auto; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); align-items: baseline; }
+  .log li:first-child { border-top: 0; }
+  .log .time { color: var(--muted); }
+  .log .org { font-weight: 700; color: var(--org); }
+  .log .code { font-weight: 700; padding: 1px 8px; border-radius: 4px; border: 1.5px solid; }
+  .log .code.good { color: var(--valid); }
+  .log .code.bad { color: var(--revoked); }
+  .log .detail { grid-column: 3 / 5; color: var(--muted); word-break: break-word; font-family: var(--sans); font-size: .85rem; }
+
+  footer { padding: 26px 0 40px; color: var(--muted); font-size: .85rem; }
+
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; }
+    .actor { grid-template-columns: 1fr; }
+    .log li { grid-template-columns: 56px 44px 1fr auto; }
+    .stamp { position: static; display: inline-block; margin-bottom: 8px; transform: rotate(-4deg); }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div>
+      <h1>Registre des diplômes</h1>
+      <p>Les certificats sont écrits et lus sur Hyperledger Fabric, canal <b>mychannel</b>, chaincode <b>certcc</b>.</p>
+    </div>
+    <div class="api-box">
+      <label for="apiUrl">API</label>
+      <input id="apiUrl" value="http://localhost:3000" spellcheck="false">
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <fieldset style="border:0;padding:0;margin:0">
+    <legend style="position:absolute;left:-9999px">Organisation qui agit</legend>
+    <div class="actor">
+      <label>
+        <input type="radio" name="org" value="Org1" checked>
+        <span class="card">
+          <span class="who">Université (Org1)</span>
+          <span class="rights">Émet et révoque les certificats. Peut aussi les consulter.</span>
+          <span class="peer">peer0.org1.example.com : 7051</span>
+        </span>
+      </label>
+      <label>
+        <input type="radio" name="org" value="Org2">
+        <span class="card">
+          <span class="who">Employeur (Org2)</span>
+          <span class="rights">Consulte et vérifie les certificats. Ne peut rien créer ni modifier.</span>
+          <span class="peer">peer0.org2.example.com : 9051</span>
+        </span>
+      </label>
+      <p class="actor-note">Chaque requête part avec l’en-tête <code>X-Org</code> de l’organisation choisie. L’API utilise alors l’identité de cette organisation sur le réseau.</p>
+    </div>
+  </fieldset>
+
+  <main>
+    <div class="col">
+      <section class="panel" aria-labelledby="h-verify">
+        <h2 id="h-verify">Vérifier un certificat</h2>
+        <form id="verifyForm" autocomplete="off">
+          <label class="field">Identifiant
+            <input id="verifyId" placeholder="CERT-001" required>
+          </label>
+          <button class="btn block" id="verifyBtn" type="submit">Vérifier dans le registre</button>
+        </form>
+        <p class="msg" id="verifyMsg" role="status"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="h-create">
+        <h2 id="h-create">Émettre un certificat</h2>
+        <form id="createForm" autocomplete="off">
+          <label class="field">Identifiant
+            <input id="cId" placeholder="CERT-001" required>
+          </label>
+          <label class="field">Nom de l’étudiant
+            <input id="cEtudiant" placeholder="Amina Benali" required>
+          </label>
+          <label class="field">Diplôme
+            <input id="cDiplome" placeholder="Licence en informatique" required>
+          </label>
+          <div class="row2">
+            <label class="field">Mention
+              <select id="cMention" required>
+                <option>Passable</option>
+                <option>Assez bien</option>
+                <option selected>Bien</option>
+                <option>Très bien</option>
+              </select>
+            </label>
+            <label class="field">Date d’émission
+              <input id="cDate" type="date" required>
+            </label>
+          </div>
+          <button class="btn block" id="createBtn" type="submit">Enregistrer dans le registre</button>
+        </form>
+        <p class="msg" id="createMsg" role="status"></p>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="panel" aria-labelledby="h-detail" id="detailPanel">
+        <div class="panel-head"><h2 id="h-detail">Certificat sélectionné</h2></div>
+        <div id="detail"><p class="empty">Choisis un certificat dans la liste ou vérifie un identifiant pour l’afficher ici.</p></div>
+        <p class="msg" id="detailMsg" role="status"></p>
+      </section>
+
+      <section class="panel" aria-labelledby="h-list">
+        <div class="panel-head">
+          <h2 id="h-list">Certificats du registre</h2>
+          <button class="btn ghost small" id="refreshBtn" type="button">Actualiser</button>
+        </div>
+        <ul class="list" id="list"></ul>
+        <p class="msg info" id="listMsg" role="status"></p>
+      </section>
+    </div>
+  </main>
+
+  <section class="panel journal" aria-labelledby="h-log">
+    <div class="panel-head">
+      <h2 id="h-log">Journal des requêtes</h2>
+      <button class="btn ghost small" id="clearLog" type="button">Effacer</button>
+    </div>
+    <ul class="log" id="log"><li><span class="detail" style="grid-column:1/-1">Aucune requête pour le moment. Chaque appel à l’API apparaît ici avec son code HTTP, utile pour les captures de preuves.</span></li></ul>
+  </section>
+
+  <footer>Projet applicatif Hyperledger Fabric : réseau (P1), chaincode (P2), API (P3), interface et tests (P4).</footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var state = { org: 'Org1', certs: [], selected: null, readBy: null, confirming: false };
+  var $ = function (id) { return document.getElementById(id); };
+  var PEERS = { Org1: 'peer0.org1.example.com:7051', Org2: 'peer0.org2.example.com:9051' };
+  var ORG_LABEL = { Org1: 'Université (Org1)', Org2: 'Employeur (Org2)' };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function base() { return $('apiUrl').value.trim().replace(/\/+$/, ''); }
+  function cleanMessage(raw) { return String(raw || '').replace(/^.*?(INVALID|FORBIDDEN|NOT_FOUND|ALREADY_EXISTS):\s*/, ''); }
+  function setMsg(id, kind, text) { var el = $(id); el.className = 'msg ' + kind; el.textContent = text || ''; }
+  function frDate(iso) {
+    var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    if (!p) return iso || '';
+    var mois = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+    return parseInt(p[3], 10) + ' ' + mois[parseInt(p[2], 10) - 1] + ' ' + p[1];
+  }
+
+  /* ---------- Appel à l'API + journal ---------- */
+  function addLog(org, method, path, status, text) {
+    var ul = $('log');
+    if (ul.querySelector('.detail[style]')) ul.innerHTML = '';
+    var li = document.createElement('li');
+    var t = new Date().toLocaleTimeString('fr-FR');
+    var good = typeof status === 'number' && status < 300;
+    li.innerHTML =
+      '<span class="time">' + esc(t) + '</span>' +
+      '<span class="org">' + esc(org) + '</span>' +
+      '<span>' + esc(method) + ' ' + esc(path) + '</span>' +
+      '<span class="code ' + (good ? 'good' : 'bad') + '">' + esc(status) + '</span>' +
+      (text ? '<span class="detail">' + esc(text) + '</span>' : '');
+    ul.insertBefore(li, ul.firstChild);
+  }
+
+  function api(method, path, body) {
+    var org = state.org;
+    var opts = { method: method, headers: { 'X-Org': org } };
+    if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    return fetch(base() + path, opts).then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (data) {
+        var raw = data && data.erreur ? data.erreur : '';
+        addLog(org, method, path, res.status, raw);
+        return { ok: res.ok, status: res.status, data: data, error: cleanMessage(raw) };
+      });
+    }, function () {
+      addLog(org, method, path, 'ERREUR', 'API injoignable');
+      return { ok: false, status: 0, data: null, error: 'L’API ne répond pas. Vérifie qu’elle tourne (dossier api/, commande npm start) et que l’adresse ci-dessus est correcte.' };
+    });
+  }
+
+  function explain(r) {
+    if (r.status === 0) return r.error;
+    if (r.status === 403) return 'Refusé (403). ' + (r.error || 'Cette organisation n’a pas le droit de faire cette action.');
+    if (r.status === 404) return 'Introuvable (404). ' + (r.error || 'Ce certificat n’existe pas dans le registre.');
+    if (r.status === 409) return 'Refusé (409). ' + (r.error || 'Cet identifiant existe déjà.');
+    if (r.status === 400) return 'Requête invalide (400). ' + (r.error || '');
+    return 'Erreur ' + r.status + '. ' + (r.error || 'Voir le journal.');
+  }
+
+  /* ---------- Liste ---------- */
+  function renderList() {
+    var ul = $('list');
+    if (!state.certs.length) {
+      ul.innerHTML = '<li><p class="empty">Le registre est vide. Connecte-toi en tant qu’université pour émettre un premier certificat.</p></li>';
+      return;
+    }
+    ul.innerHTML = state.certs.map(function (c) {
+      var sel = state.selected && state.selected.ID === c.ID ? ' class="sel"' : '';
+      return '<li' + sel + '><button type="button" data-id="' + esc(c.ID) + '">' +
+        '<span class="id">' + esc(c.ID) + '</span>' +
+        '<span class="name">' + esc(c.etudiant) + '<span class="deg">' + esc(c.diplome) + '</span></span>' +
+        '<span class="pill ' + esc(c.statut) + '">' + esc(c.statut === 'VALIDE' ? 'Valide' : 'Révoqué') + '</span>' +
+        '</button></li>';
+    }).join('');
+  }
+
+  function suggestId() {
+    var max = 0;
+    state.certs.forEach(function (c) {
+      var m = /^CERT-(\d+)$/.exec(c.ID);
+      if (m) max = Math.max(max, parseInt(m[1], 10));
+    });
+    var next = 'CERT-' + String(max + 1).padStart(3, '0');
+    if (!$('cId').dataset.touched) $('cId').value = next;
+  }
+
+  function loadList() {
+    setMsg('listMsg', 'info', 'Chargement…');
+    return api('GET', '/certificates').then(function (r) {
+      if (r.ok && Array.isArray(r.data)) {
+        state.certs = r.data.sort(function (a, b) { return String(a.ID).localeCompare(String(b.ID)); });
+        setMsg('listMsg', 'info', state.certs.length + ' certificat(s) lu(s) depuis ' + PEERS[state.org] + '.');
+        renderList();
+        suggestId();
+      } else {
+        state.certs = [];
+        renderList();
+        setMsg('listMsg', 'err', explain(r));
+      }
+    });
+  }
+
+  /* ---------- Détail ---------- */
+  function renderDetail() {
+    var c = state.selected, box = $('detail');
+    if (!c) { box.innerHTML = '<p class="empty">Choisis un certificat dans la liste ou vérifie un identifiant pour l’afficher ici.</p>'; return; }
+    var revoked = c.statut === 'REVOQUE';
+    var verdict = revoked
+      ? 'Ce certificat a été révoqué par l’université. Il ne doit plus être accepté.'
+      : 'Ce certificat est enregistré dans le registre partagé et reste valide.';
+    var actions;
+    if (revoked) {
+      actions = '<span class="msg info" style="margin:0">Un certificat révoqué ne peut plus être modifié.</span>';
+    } else if (state.confirming) {
+      actions = '<button class="btn danger" id="confirmRevoke" type="button">Confirmer la révocation</button>' +
+                '<button class="btn ghost" id="cancelRevoke" type="button">Annuler</button>';
+    } else {
+      actions = '<button class="btn danger" id="revokeBtn" type="button">Révoquer ce certificat</button>';
+    }
+    box.innerHTML =
+      '<article class="cert ' + (revoked ? 'revoked' : '') + '">' +
+        '<div class="stamp ' + esc(c.statut) + '">' + (revoked ? 'RÉVOQUÉ' : 'VALIDE') + '</div>' +
+        '<div class="kicker">Certificat de diplôme délivré par ' + esc(c.emetteur === 'Org1MSP' ? 'l’université' : c.emetteur) + '</div>' +
+        '<div class="student">' + esc(c.etudiant) + '</div>' +
+        '<div class="degree">' + esc(c.diplome) + '</div>' +
+        '<dl>' +
+          '<dt>Mention</dt><dd>' + esc(c.mention) + '</dd>' +
+          '<dt>Émis le</dt><dd>' + esc(frDate(c.dateEmission)) + '</dd>' +
+          '<dt>Identifiant</dt><dd class="mono">' + esc(c.ID) + '</dd>' +
+          '<dt>Émetteur (MSP)</dt><dd class="mono">' + esc(c.emetteur) + '</dd>' +
+        '</dl>' +
+      '</article>' +
+      '<p class="verdict ' + esc(c.statut) + '">' + esc(verdict) + '</p>' +
+      '<div class="detail-actions">' + actions + '</div>' +
+      '<p class="provenance">Lu par ' + esc(ORG_LABEL[state.readBy || state.org]) + ' depuis ' + esc(PEERS[state.readBy || state.org]) + '</p>';
+  }
+
+  function select(c, by) {
+    state.selected = c; state.readBy = by || state.org; state.confirming = false;
+    setMsg('detailMsg', 'info', '');
+    renderDetail(); renderList();
+  }
+
+  function readOne(id, msgId) {
+    return api('GET', '/certificates/' + encodeURIComponent(id)).then(function (r) {
+      if (r.ok) { select(r.data, state.org); if (msgId) setMsg(msgId, 'ok', 'Certificat trouvé dans le registre.'); }
+      else if (msgId) setMsg(msgId, 'err', explain(r));
+      return r;
+    });
+  }
+
+  /* ---------- Événements ---------- */
+  document.querySelectorAll('input[name="org"]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      state.org = r.value;
+      document.documentElement.setAttribute('data-org', state.org);
+      state.confirming = false;
+      var keep = state.selected && state.selected.ID;
+      ['verifyMsg', 'createMsg', 'detailMsg'].forEach(function (m) { setMsg(m, 'info', ''); });
+      loadList().then(function () { if (keep) return readOne(keep); });
+    });
+  });
+
+  $('cId').addEventListener('input', function () { this.dataset.touched = '1'; });
+
+  $('verifyForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var id = $('verifyId').value.trim();
+    if (!id) return;
+    var btn = $('verifyBtn'); btn.disabled = true; setMsg('verifyMsg', 'info', 'Lecture du registre…');
+    readOne(id, 'verifyMsg').then(function () { btn.disabled = false; });
+  });
+
+  $('createForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var body = {
+      id: $('cId').value.trim(), etudiant: $('cEtudiant').value.trim(), diplome: $('cDiplome').value.trim(),
+      mention: $('cMention').value, dateEmission: $('cDate').value
+    };
+    var btn = $('createBtn'); btn.disabled = true; btn.textContent = 'Enregistrement…';
+    setMsg('createMsg', 'info', 'Transaction envoyée, en attente de l’approbation des deux organisations…');
+    api('POST', '/certificates', body).then(function (r) {
+      btn.disabled = false; btn.textContent = 'Enregistrer dans le registre';
+      if (r.ok) {
+        setMsg('createMsg', 'ok', 'Certificat ' + body.id + ' enregistré (201).');
+        $('cId').dataset.touched = '';
+        $('createForm').reset(); $('cDate').value = new Date().toISOString().slice(0, 10);
+        return loadList().then(function () { select(r.data, state.org); });
+      }
+      setMsg('createMsg', 'err', explain(r));
+    });
+  });
+
+  $('refreshBtn').addEventListener('click', loadList);
+  $('clearLog').addEventListener('click', function () {
+    $('log').innerHTML = '<li><span class="detail" style="grid-column:1/-1">Journal vide.</span></li>';
+  });
+
+  $('list').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-id]'); if (!b) return;
+    readOne(b.getAttribute('data-id'));
+  });
+
+  $('detail').addEventListener('click', function (e) {
+    var id = e.target.id;
+    if (id === 'revokeBtn') { state.confirming = true; renderDetail(); }
+    else if (id === 'cancelRevoke') { state.confirming = false; renderDetail(); }
+    else if (id === 'confirmRevoke') {
+      var btn = e.target; btn.disabled = true; btn.textContent = 'Révocation…';
+      setMsg('detailMsg', 'info', 'Transaction envoyée, en attente de l’approbation des deux organisations…');
+      var cid = state.selected.ID;
+      api('PUT', '/certificates/' + encodeURIComponent(cid) + '/status', { statut: 'REVOQUE' }).then(function (r) {
+        state.confirming = false;
+        if (r.ok) {
+          setMsg('detailMsg', 'ok', 'Certificat révoqué (200). L’autre organisation verra ce changement à sa prochaine lecture.');
+          select(r.data, state.org); setMsg('detailMsg', 'ok', 'Certificat révoqué (200). L’autre organisation verra ce changement à sa prochaine lecture.');
+          loadList();
+        } else {
+          renderDetail(); setMsg('detailMsg', 'err', explain(r));
+        }
+      });
+    }
+  });
+
+  $('cDate').value = new Date().toISOString().slice(0, 10);
+  renderList();
+  loadList();
+})();
+</script>
+</body>
+</html>
